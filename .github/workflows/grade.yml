@@ -1,0 +1,73 @@
+name: Auto Grade Submission
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      problem:
+        description: 'Problem to grade'
+        required: false
+
+jobs:
+  test:
+    name: Grade Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        id: test
+        run: npm test -- --json --outputFile=test-results.json || true
+
+      - name: Upload test results
+        uses: actions/upload-artifact@v3
+        with:
+          name: test-results
+          path: test-results.json
+
+      - name: Post grade to UET36 Platform
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const testResults = JSON.parse(fs.readFileSync('test-results.json', 'utf8'));
+            
+            const webhook_url = '${{ secrets.UET36_WEBHOOK_URL }}';
+            const webhook_secret = '${{ secrets.UET36_WEBHOOK_SECRET }}';
+            
+            if (!webhook_url) {
+              console.log('⚠️ Webhook URL not configured');
+              return;
+            }
+            
+            const payload = {
+              course: 'cs50x',
+              repository: context.repo.repo,
+              branch: context.ref.replace('refs/heads/', ''),
+              commit: context.sha,
+              pusher: context.actor,
+              test_results: testResults,
+              timestamp: new Date().toISOString(),
+            };
+            
+            await fetch(webhook_url, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-GitHub-Event': 'submission',
+                'X-Hub-Signature-256': 'sha256=' + require('crypto')
+                  .createHmac('sha256', webhook_secret)
+                  .update(JSON.stringify(payload))
+                  .digest('hex'),
+              },
+              body: JSON.stringify(payload),
+            });
