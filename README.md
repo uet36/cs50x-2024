@@ -1,0 +1,2 @@
+# cs50x-2024
+CS50X - UET36 Course 2024
